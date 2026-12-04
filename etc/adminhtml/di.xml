@@ -25,4 +25,23 @@
     <type name="Magento\Backend\App\AbstractAction">
         <plugin name="magezon_core_json_request_body" type="Magezon\Core\Plugin\App\JsonRequestBody" sortOrder="10" />
     </type>
+
+    <!--
+        Two generations of one product installed without the layer that
+        arbitrates between them: they BOTH mount on the same field and which one
+        opens is undefined.
+
+        The message class holds no product knowledge. Each gen2 module declares
+        its own `pairs` entry in ITS OWN di.xml, so a product with nothing to
+        arbitrate (Magezon_PopupBuilder — its gen2 removes the predecessor's
+        block by name, which is a removal, not contention) declares nothing and
+        is never asked about.
+    -->
+    <type name="Magento\Framework\Notification\MessageList">
+        <arguments>
+            <argument name="messages" xsi:type="array">
+                <item name="magezonCompatModuleRequired" xsi:type="string">Magezon\Core\Model\Message\CompatModuleRequired</item>
+            </argument>
+        </arguments>
+    </type>
 </config>

@@ -112,15 +112,58 @@ class ProductList
 
     public function getProductCollection($source = 'latest', $numberItems = 8, $order = 'newestfirst', $conditions = '', $storeId = \Magento\Store\Model\Store::DEFAULT_STORE_ID, $isShowOutOfStock = true)
     {
+        $collection = $this->createProductCollection($source, $numberItems, $order, $conditions, $storeId, $isShowOutOfStock);
+
+        // Kept for the existing callers only, so their SQL stays byte-for-byte
+        // what it was. It repeats the visibility WHERE and breaks getSize(); a
+        // caller that needs to count or page uses createProductCollection().
+        $collection->getSelect()->having(
+            'visibility IN (?)',
+            $this->catalogProductVisibility->getVisibleInCatalogIds()
+        );
+
+        return $collection->getItems();
+    }
+
+    /**
+     * The query behind getProductCollection(), as an UNLOADED collection.
+     *
+     * Differs from it in exactly one way: no `HAVING visibility IN (…)`. That
+     * clause duplicated the WHERE that `addAttributeToFilter('visibility', …)`
+     * already adds, and it made the collection unpageable — `getSize()` builds a
+     * COUNT select without the `visibility` column the HAVING names, so it threw
+     * "Unknown column 'visibility' in 'having clause'" (measured on
+     * editor-smoke 2026-10-03). Without it `getSize()` and `setCurPage()` work.
+     *
+     * @param string   $source           a ProductListOptionMapper source id
+     * @param int      $numberItems      the page size
+     * @param string   $order            a ProductListOptionMapper sort id
+     * @param string   $conditions       a serialized CatalogWidget rule
+     * @param int      $storeId
+     * @param bool|int $isShowOutOfStock
+     * @param int|null $page             1-based page; null leaves the collection on page 1
+     * @param int|null $randomSeed       seeds `random` ordering so every page of one
+     *                                   listing shares one order; null = unseeded RAND()
+     * @return \Magento\Catalog\Model\ResourceModel\Product\Collection
+     */
+    public function createProductCollection(
+        $source = 'latest',
+        $numberItems = 8,
+        $order = 'newestfirst',
+        $conditions = '',
+        $storeId = \Magento\Store\Model\Store::DEFAULT_STORE_ID,
+        $isShowOutOfStock = true,
+        ?int $page = null,
+        ?int $randomSeed = null
+    ) {
+        $random     = $randomSeed === null ? 'RAND()' : new \Zend_Db_Expr('RAND(' . (int) $randomSeed . ')');
         $store      = $this->_storeManager->getStore($storeId);
         $collection = $this->productCollectionFactory->create();
         if ($isShowOutOfStock != 1) {
             $this->stockHelper->addInStockFilterToCollection($collection);
         }
         $visibleIds = $this->catalogProductVisibility->getVisibleInCatalogIds();
-        $collection->addAttributeToFilter('visibility', $visibleIds, 'left')
-            ->getSelect()
-            ->having('visibility IN (?)', $visibleIds);
+        $collection->addAttributeToFilter('visibility', $visibleIds, 'left');
         $collection = $this->_addProductAttributesAndPrices($collection)->addStoreFilter($store);
         if ($conditions) {
             $conditions = $this->conditionsHelper->decode($conditions);
@@ -137,6 +180,9 @@ class ProductList
             $this->sqlBuilder->attachConditionToCollection($collection, $conditions);
         }
         $collection->setPageSize($numberItems);
+        if ($page !== null) {
+            $collection->setCurPage(max(1, $page));
+        }
 
         switch ($source) {
             case 'latest':
@@ -183,7 +229,7 @@ class ProductList
                 break;
 
             case 'random':
-                $collection->getSelect()->order('RAND()');
+                $collection->getSelect()->order($random);
                 break;
         }
 
@@ -215,7 +261,7 @@ class ProductList
 
                 case 'random':
                     $collection->getSelect()->reset(\Magento\Framework\DB\Select::ORDER);
-                    $collection->getSelect()->order('RAND()');
+                    $collection->getSelect()->order($random);
                     break;
 
                 case 'newestfirst':
@@ -253,9 +299,7 @@ class ProductList
             }
         }
 
-        $items = $collection->getItems();
-
-        return $items;
+        return $collection;
     }
 
     protected function _getTopRatedProductCollection($collection, $storeId)

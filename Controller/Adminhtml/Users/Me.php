@@ -15,8 +15,11 @@
 namespace Magezon\Core\Controller\Adminhtml\Users;
 
 use Magento\Backend\App\Action;
+use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpGetActionInterface;
 use Magento\Framework\App\Action\HttpPutActionInterface;
+use Magento\Framework\Data\Form\FormKey;
+use Magento\Framework\Encryption\Helper\Security;
 
 /**
  * Method router for `mgzcore/users/me`, mirroring the WordPress REST resource
@@ -28,9 +31,47 @@ use Magento\Framework\App\Action\HttpPutActionInterface;
  * BOTH method interfaces are required. Magento's HttpMethodValidator rejects a
  * request whenever an action declares any method interface but not the one in
  * hand — declaring only one here would 404 the other verb.
+ *
+ * This action ALSO accepts the admin form key in the `X-WP-Nonce` header in
+ * place of the per-URL secret key. With "Add Secret Key to URLs" on (the
+ * Magento default), `_processUrlKeys()` checks every non-POST request against
+ * a `/key/<hash>/` path segment the editor's `apiFetch` never builds, so the
+ * editor's GET and PUT here answered 302 to the dashboard — the browser then
+ * replayed the PUT there and got 404 — and preferences were never stored
+ * (measured 2026-10-20, Magento 2.4.9). The header carries the same form key
+ * the editor already sends; a custom header cannot be set cross-site without
+ * a CORS preflight, so it is not weaker than the URL key it replaces. It is
+ * accepted from the header ONLY, never from a `nonce` URL param, and only by
+ * this action — the check runs once, on this matched action, before the
+ * forward, and every other admin route keeps Magento's per-route key.
  */
 class Me extends Action implements HttpGetActionInterface, HttpPutActionInterface
 {
+    /**
+     * Header the editor's nonce middleware puts the admin form key in.
+     *
+     * Mirrors `Magezon\Editor\Model\Url::SECRET_KEY_HEADER_NAME`; duplicated
+     * because Core must not depend on Editor.
+     */
+    const NONCE_HEADER_NAME = 'X-WP-Nonce';
+
+    /**
+     * @var FormKey
+     */
+    private $formKey;
+
+    /**
+     * @param Context $context
+     * @param FormKey $formKey
+     */
+    public function __construct(
+        Context $context,
+        FormKey $formKey
+    ) {
+        parent::__construct($context);
+        $this->formKey = $formKey;
+    }
+
     /**
      * @return void
      */
@@ -59,5 +100,26 @@ class Me extends Action implements HttpGetActionInterface, HttpPutActionInterfac
         // honest fallback should the framework ever map a new verb onto one of
         // the two interfaces above.
         $this->_forward('noroute');
+    }
+
+    /**
+     * Accept the form key from the `X-WP-Nonce` header, else Magento's own check.
+     *
+     * Only reached when secret keys are on and the request is not a POST
+     * (POST is covered by the form-key validator instead). An absent or empty
+     * header, or one that does not match, falls through to the parent, so a
+     * valid `/key/<hash>/` URL keeps working and nothing else does.
+     *
+     * @return bool
+     */
+    protected function _validateSecretKey()
+    {
+        $nonce = (string) $this->getRequest()->getHeader(self::NONCE_HEADER_NAME);
+
+        if ($nonce !== '' && Security::compareStrings($this->formKey->getFormKey(), $nonce)) {
+            return true;
+        }
+
+        return parent::_validateSecretKey();
     }
 }

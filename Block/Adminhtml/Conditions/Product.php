@@ -331,7 +331,9 @@ class Product extends Extended
      */
     public function getGridCacheKey()
     {
-        return $this->getGridId();
+        // Cache frontends require a string id: Magento 2.4.9's Symfony adapter is strict_types
+        // and throws a TypeError on the int that Edit controllers set via rand().
+        return (string) $this->getGridId();
     }
 
     /**
@@ -339,7 +341,9 @@ class Product extends Extended
      */
     public function getFromCache()
     {
-        if (!$this->getRequest()->getParam('current') || !$this->getGridId()) return;
+        if (!$this->getRequest()->getParam('current') || !$this->getGridId()) {
+            return;
+        }
         if ($this->cacheState->isEnabled(self::CACHE_GROUP)) {
             $key = $this->getGridCacheKey();
             $config = $this->getCacheManager()->load($key);
@@ -354,6 +358,9 @@ class Product extends Extended
      */
     public function saveToCache($value)
     {
+        if (!$this->getGridId()) {
+            return;
+        }
         if ($this->cacheState->isEnabled(self::CACHE_GROUP)) {
             $key = $this->getGridCacheKey();
             $this->getCacheManager()->save(

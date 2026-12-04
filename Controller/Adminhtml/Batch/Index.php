@@ -159,6 +159,12 @@ class Index extends \Magento\Backend\App\Action
         $newRequest->setActionName($parsed['action']);
 
         $newRequest->setPostValue($subRequest['body'] ?? []);
+        // The CONTENT too, not only the post values. The clone still carries
+        // the outer `{requests:[…]}` envelope as its raw body, and the entity
+        // controllers read `json_decode(getContent())` FIRST — so every batched
+        // PUT saved the envelope (an array whose keys match no fillable column)
+        // and reported success having written nothing.
+        $newRequest->setContent(json_encode($subRequest['body'] ?? new \stdClass()));
         $newRequest->clearParams();
         $newRequest->setParams($parsed['variables']);
 
@@ -169,9 +175,19 @@ class Index extends \Magento\Backend\App\Action
             // stamped 500 on it unconditionally, so every sub-request that
             // returned cleanly through this branch was reported to the client
             // as a server error.
+            //
+            // Rendered into a scratch copy of the response: `Result\Json` has no
+            // public `getJson()`, so reading it that way fataled on EVERY
+            // batched sub-request that returned Json — measured 2026-10-12, the
+            // A/B traffic rebalance (two PUTs) answered 500 and wrote one row.
+            $scratch = clone $this->getResponse();
+            $scratch->clearBody();
+            $result->renderResult($scratch);
+            $body = (string) $scratch->getBody();
+
             return [
-                'body'   => $this->jsonHelper->jsonDecode($result->getJson()),
-                'status' => 200,
+                'body'   => $body === '' ? null : $this->jsonHelper->jsonDecode($body),
+                'status' => $scratch->getHttpResponseCode() ?: 200,
             ];
         }
 

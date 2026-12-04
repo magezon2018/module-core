@@ -3,6 +3,19 @@ namespace Magezon\Core\Helper;
 
 class InputStream
 {
+    /**
+     * Set by PHP on every stream-wrapper instance; must be declared on PHP 8.2+
+     * (dynamic properties are deprecated, and Magento turns the deprecation into an exception).
+     *
+     * @var resource|null
+     */
+    public $context;
+
+    /**
+     * @var resource|null
+     */
+    protected $stream;
+
     public function setInputStream($content)
     {
         $stream = fopen('php://temp', 'r+');

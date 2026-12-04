@@ -11,18 +11,6 @@ define([
 
  		window.MgzMediabrowserUtility = {
  			windowId: 'modal_dialog_message',
- 			getMaxZIndex: function() {
- 				var max = 0, i;
- 				var cn = document.body.childNodes;
- 				for (i = 0; i < cn.length; i++) {
- 					var el = cn[i];
- 					var zIndex = el.nodeType == 1 ? parseInt(el.style.zIndex, 10) || 0 : 0;
- 					if (zIndex < 10000) {
- 						max = Math.max(max, zIndex);
- 					}
- 				}
- 				return max + 10;
- 			},
  			openDialog: function(url, width, height, title, options) {
  				var windowId = this.windowId,
  				content = '<div class="popup-window magento-message" "id="' + windowId + '"></div>',
